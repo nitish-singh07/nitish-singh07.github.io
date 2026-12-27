@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rewriting a production backend with 78 agents | Nitish</title>
+<meta name="description" content="How I rewrote a 153k-line production backend with 78 AI agents in about 20 hours, what the reviews found, and what happened when it went live.">
+<meta property="og:title" content="Rewriting a production backend with 78 agents">
+<meta property="og:description" content="505 commits, 78 agents, 397 bugs found, and a passed 50% canary, now live in production.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=Martian+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#0d0a0c; --subtle:#171316; --raised:#1a1a1c; --line:#28282b; --line-strong:#48484c;
+  --fg:#eaeae8; --muted:#a8a8a5; --faint:#80807e;
+  --accent:#ff2e97; --accent-strong:#ff5cb0; --accent-soft:#280016; --signal:#ffd60a;
+  --code-bg:#0e0e0e; --success:#28dc82; --warning:#f5b43c; --danger:#ff5a5a; --info:#78aaff;
+  --font-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-display:"Archivo",ui-sans-serif,system-ui,sans-serif;
+  --font-mono:"Martian Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --ease-out:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{margin:0;background:var(--canvas);color:var(--fg);font:16px/1.65 var(--font-sans);-webkit-font-smoothing:antialiased}
+a{color:var(--fg);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--faint)}
+a:hover{text-decoration-color:var(--accent)}
+code,.mono{font-family:var(--font-mono)}
+p code,li code,td code{background:var(--subtle);border:1px solid var(--line);border-radius:3px;padding:.05em .35em;font-size:.82em}
+
+/* header */
+header.top{position:sticky;top:0;z-index:20;background:rgba(13,10,12,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.top .in{max-width:76rem;margin:0 auto;height:64px;padding:0 clamp(1.25rem,4vw,2.5rem);display:flex;align-items:center;gap:28px}
+.logo{display:flex;align-items:center;gap:10px;font:800 22px var(--font-display);text-decoration:none;letter-spacing:-.02em}
+.logo i{width:28px;height:28px;border-radius:50%;background:var(--accent);display:grid;place-items:center;font-style:normal;font-size:15px;color:#fff}
+header.top nav{display:flex;gap:6px;font-size:14px}
+header.top nav a{text-decoration:none;color:var(--muted);padding:6px 12px;border-radius:999px}
+header.top nav a.on{background:var(--raised);color:var(--fg)}
+header.top .sp{flex:1}
+header.top .btn{background:var(--fg);color:#0d0a0c;text-decoration:none;font-weight:600;font-size:14px;padding:7px 14px;border-radius:3px}
+#bar{position:absolute;left:0;bottom:-1px;height:2px;width:0;background:var(--accent)}
+
+/* layout */
+.wrap{max-width:76rem;margin:0 auto;padding:0 clamp(1.25rem,4vw,2.5rem)}
+.hero{padding:72px 0 40px;border-bottom:1px solid var(--line)}
+.crumb{font:500 12px var(--font-mono);letter-spacing:.08em;color:var(--faint);text-decoration:none;text-transform:uppercase}
+h1{font:800 clamp(2.4rem,6.4vw,4.2rem)/1 var(--font-display);letter-spacing:-.035em;margin:22px 0 28px;max-width:16ch}
+.meta{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:14px;color:var(--muted)}
+.meta .av{width:28px;height:28px;border-radius:50%;background:var(--accent);display:inline-grid;place-items:center;color:#fff;font:800 12px var(--font-display)}
+.cols{display:grid;grid-template-columns:minmax(0,46rem) 15rem;gap:72px;justify-content:space-between;padding-top:44px}
+@media(max-width:1024px){.cols{grid-template-columns:minmax(0,1fr)} aside{display:none}}
+aside .sticky{position:sticky;top:96px}
+aside h6{font:500 11px var(--font-mono);letter-spacing:.1em;color:var(--faint);margin:0 0 14px;text-transform:uppercase}
+aside a{display:block;font-size:13px;line-height:1.35;color:var(--faint);text-decoration:none;padding:6px 0 6px 12px;border-left:1px solid var(--line)}
+aside a.on{color:var(--fg);border-left-color:var(--accent)}
+aside a.sub{padding-left:26px}
+
+/* prose */
+article h2{font:800 2rem/1.15 var(--font-display);letter-spacing:-.025em;margin:64px 0 18px}
+article h3{font:800 1.3rem/1.2 var(--font-display);letter-spacing:-.015em;margin:40px 0 12px}
+article p{margin:0 0 18px}
+article ul,article ol{padding-left:22px;margin:0 0 20px}
+article li{margin:6px 0}
+article li::marker{color:var(--faint)}
+.disclose{font-size:14.5px;color:var(--muted);border-left:2px solid var(--accent);padding:2px 0 2px 16px;margin-bottom:24px}
+.sarcasm{color:var(--signal)}
+
+/* code */
+pre{background:var(--code-bg);border:1px solid var(--line);border-radius:4px;padding:18px 20px;overflow:auto;font:13.5px/1.7 var(--font-mono);margin:0 0 22px}
+.k{color:#ff7ab8}.f{color:#78aaff}.c{color:#6b7280}.s{color:#ffd60a}
+
+/* figures */
+figure{margin:30px 0 34px;border:1px solid var(--line);border-radius:4px;background:var(--subtle);padding:22px}
+figcaption{font:500 11.5px var(--font-mono);letter-spacing:.04em;color:var(--faint);margin-top:16px;text-transform:uppercase}
+.fig-wide{margin-left:0}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+@media(max-width:700px){.flow{grid-template-columns:repeat(2,1fr)}}
+.node{position:relative;border:1px solid var(--line-strong);border-radius:3px;padding:12px 8px 10px;font:500 11px/1.3 var(--font-mono);text-align:center;color:var(--muted);background:var(--canvas);transition:all .35s var(--ease-out)}
+.node b{display:block;font:800 18px var(--font-display);color:var(--faint);margin-bottom:6px}
+.node.on{border-color:var(--accent);color:var(--fg);background:var(--accent-soft);transform:translateY(-3px)}
+.node.on b{color:var(--accent)}
+.node.done{color:var(--fg);border-color:var(--line-strong)}
+.node.done b{color:var(--success)}
+.node.human.on{border-color:var(--signal);background:#2a2300}
+.node.human.on b{color:var(--signal)}
+.track{height:2px;background:var(--line);margin:18px 0 12px;position:relative;overflow:hidden}
+.track i{position:absolute;left:0;top:0;height:100%;width:0;background:var(--accent);transition:width .6s var(--ease-out)}
+.term{background:var(--code-bg);border:1px solid var(--line);border-radius:3px;padding:12px 14px;font:12.5px/1.7 var(--font-mono);color:var(--muted);height:116px;overflow:hidden}
+.term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.term .ok{color:var(--success)}.term .bad{color:var(--danger)}.term .pk{color:var(--accent-strong)}
+
+/* agents */
+.agents{display:grid;grid-template-columns:repeat(13,1fr);gap:7px;max-width:520px}
+.agents i{aspect-ratio:1;border-radius:50%;background:var(--line);opacity:.35;transform:scale(.6);transition:all .35s var(--ease-out)}
+.agents.go i{opacity:1;transform:none}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font:500 12px var(--font-mono);color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:8px}
+
+/* heat */
+.heat{width:100%;display:block}
+.heat rect{transition:fill-opacity .45s ease-out}
+.tip{position:fixed;z-index:50;background:#000;border:1px solid var(--line-strong);border-radius:3px;font:12px var(--font-mono);padding:6px 9px;pointer-events:none;opacity:0;transition:opacity .1s}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin:26px 0}
+.stat{background:var(--canvas);padding:20px 18px}
+.stat b{display:block;font:800 2.1rem/1 var(--font-display);letter-spacing:-.03em;color:var(--fg)}
+.stat span{display:block;margin-top:8px;font:500 11.5px var(--font-mono);color:var(--faint);text-transform:uppercase;letter-spacing:.04em}
+
+/* bars */
+.bars .row{display:grid;grid-template-columns:150px 1fr 46px;gap:14px;align-items:center;margin:11px 0;font-size:13.5px}
+.bars .row .t{height:14px;background:var(--line);border-radius:2px;overflow:hidden}
+.bars .row .t i{display:block;height:100%;width:0;background:var(--c,var(--accent));transition:width 1.1s var(--ease-out)}
+.bars .row em{font:500 12.5px var(--font-mono);color:var(--muted);font-style:normal;text-align:right}
+@media(max-width:560px){.bars .row{grid-template-columns:110px 1fr 38px}}
+
+/* traffic */
+.traffic{position:relative;height:210px}
+.traffic svg{width:100%;height:100%;display:block}
+.pk{fill:var(--accent)}
+.split{display:flex;gap:18px;margin-top:6px;font:500 12px var(--font-mono);color:var(--muted)}
+.split b{color:var(--fg)}
+
+table{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 20px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font:500 11px var(--font-mono);letter-spacing:.08em;color:var(--faint);text-transform:uppercase}
+td.fill{color:var(--signal);font-family:var(--font-mono)}
+
+footer{border-top:1px solid var(--line);margin-top:80px;padding:34px 0 60px;color:var(--faint);font-size:14px}
+.reveal{opacity:0;transform:translateY(10px);transition:opacity .6s var(--ease-out),transform .6s var(--ease-out)}
+.reveal.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.reveal{opacity:1;transform:none}}
+
+/* ===== Bun-style figure cards ===== */
+figure{margin:44px 0;padding:20px 28px 0;background:#0b0c10;border:1px solid #282a36;border-radius:4px;overflow:hidden;color:#d1d5db}
+figure figcaption{margin:22px -28px 0;padding:12px 28px;border-top:1px solid rgba(40,42,54,.8);font:12px/1.6 var(--font-sans);letter-spacing:0;text-transform:none;color:#6b7280}
+.ch{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;margin-bottom:6px;font:500 11px var(--font-mono);letter-spacing:.18em;text-transform:uppercase;color:#6b7280}
+.ch .r{letter-spacing:0;text-transform:none;font-size:13px;color:#9ca3af}
+.pill{display:inline-block;border:1px solid #d9775766;color:#e8946f;border-radius:999px;padding:2px 9px;font:700 9px var(--font-mono);letter-spacing:.14em;text-transform:uppercase}
+.crow{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 28px;margin:8px 0 14px}
+.cbig{font:700 clamp(1.9rem,4.4vw,2.4rem)/1.1 var(--font-mono);color:#fff;font-variant-numeric:tabular-nums;transition:color .4s}
+.cbig .cl{font:400 1rem var(--font-mono);color:#6b7280}
+.cbig.pink{color:#f472b6}
+.cbig.green{color:#4ade80}
+.cstat small{display:block;margin-top:6px;font:500 11px var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:#6b7280}
+.cstats{display:flex;flex-wrap:wrap;gap:12px 32px}
+.rbtn{cursor:pointer;border:1px solid #374151;background:rgba(31,41,55,.6);color:#e5e7eb;border-radius:6px;padding:6px 12px;font:13px var(--font-mono)}
+.rbtn:hover{border-color:#6b7280;color:#fff}
+.clock{font:13px var(--font-mono);color:#fbf0df;font-variant-numeric:tabular-nums;margin-left:14px}
+.lg{display:flex;align-items:center;gap:8px;font:11px var(--font-mono);color:#6b7280;padding-bottom:4px}
+.lg .grad{display:inline-block;width:96px;height:10px;border-radius:2px;background:linear-gradient(to right,rgb(86,37,138),rgb(147,34,154),rgb(212,54,121),rgb(245,113,81),rgb(252,166,63),rgb(253,224,71))}
+.heat{display:block;width:100%;margin-top:4px}
+.gitlog{margin:14px 0 0;background:rgba(0,0,0,.4);border:1px solid #1f2937;border-radius:8px;padding:12px 16px;font:12px/20px var(--font-mono)}
+.gitlog .ln{display:flex;gap:12px;height:20px;color:#6b7280;white-space:nowrap;overflow:hidden}
+.gitlog .ln:last-child{color:#e5e7eb}
+.gitlog .h{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gitlog .i{color:#4ade80}.gitlog .d{color:#f87171;width:56px;text-align:right}
+
+/* CI work queue */
+.ciflow{display:flex;flex-direction:column;gap:20px;margin:6px 0 2px;position:relative}
+@media(min-width:760px){.ciflow{flex-direction:row;align-items:flex-start}}
+.cifile{min-width:0;border:1px solid #1f2937;background:rgba(0,0,0,.4);border-radius:8px;font:11px var(--font-mono)}
+@media(min-width:760px){.cifile{width:15rem;flex-shrink:0}}
+.cifile .hd{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid #1f2937;color:#9ca3af;white-space:nowrap}
+.cifile .ls{height:252px;overflow:hidden;padding:8px 12px;line-height:1.9}
+.cifile .ls div{height:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9ca3af;transition:opacity .3s,transform .3s,height .35s .15s}
+.cifile .ls div b{color:#f87171}
+.cifile .ls div.gone{opacity:0;transform:translateX(8px);height:0}
+.cishards{flex:1;min-width:0}
+.cishards .t{margin:0 0 8px;font:11px var(--font-mono);letter-spacing:.18em;text-transform:uppercase;color:#6b7280}
+.cigrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.shard{border:1px solid #1f2937;background:rgba(0,0,0,.3);border-radius:8px;padding:8px 10px}
+.shard .n{margin-bottom:6px;font:10px var(--font-mono);color:#4b5563;white-space:nowrap}
+.pipe{display:flex;align-items:center;gap:4px;margin-bottom:6px}
+.pipe .arr{font-size:9px;line-height:1;color:#374151}
+.cell{width:12px;height:12px;border-radius:3px;opacity:.22;transition:opacity .25s,box-shadow .25s}
+.cell.on{opacity:1}
+.cell[data-s="0"]{background:#fbbf24}.cell[data-s="0"].on{box-shadow:0 0 9px #fbbf24}
+.cell[data-s="1"]{background:#a78bfa}.cell[data-s="1"].on{box-shadow:0 0 9px #a78bfa}
+.cell[data-s="2"]{background:#4ade80}.cell[data-s="2"].on{box-shadow:0 0 9px #4ade80}
+.cell.bad{background:#f87171!important;box-shadow:0 0 9px #f87171!important;opacity:1}
+.dot{position:absolute;width:8px;height:8px;border-radius:2px;background:#fbf0df;pointer-events:none;z-index:3}
+.cikey{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font:11px var(--font-mono);color:#6b7280}
+.cikey span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--c);margin-right:7px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="in">
+    <a class="logo" href="index.html"><i>N</i>Nitish</a>
+    <nav><a href="index.html">Home</a><a href="index.html#work">Work</a><a class="on" href="index.html#writing">Blog</a><a href="index.html#about">About</a></nav>
+    <span class="sp"></span>
+    <a class="btn" href="https://www.linkedin.com/in/nitishsingh799/" target="_blank" rel="noopener">LinkedIn ↗</a>
+  </div>
+  <div id="bar"></div>
+</header>
+
+<div class="wrap">
+  <section class="hero">
+    <a class="crumb" href="index.html#writing">← All writing</a>
+    <h1>Rewriting a production backend with 78 agents</h1>
+    <div class="meta"><span class="av">N</span><span>Nitish · Software AI Engineer</span><span>·</span><span>December 26, 2026</span><span>·</span><span>7 min read</span></div>
+  </section>
+
+  <div class="cols">
+  <article id="post">
+    <p class="disclose">I'm Nitish, a Software AI Engineer. I look after production for an app that thousands of people use every day, and this is a write-up of how I rewrote its backend this week. Disclosure: I used Claude Code with Fable 5.2, Opus 5.6 and Opus 4.8 for the work described here, during a week where usage was doubled and a free limit reset was on offer.</p>
+
+    <h2 id="problem">The problem</h2>
+    <p>The backend was written by three developers over the last year. It grew, like these things do, into 153,000 lines of Python. It worked, and people used it every day. But it had the shape of a codebase that had only ever been added to. I joined four months ago, and I spotted this early, back in October. I kept putting it off. Then I read about the Rust rewrite Anthropic's team did, and that gave me the push: if they could do that, I could do this.</p>
+    <ul>
+      <li>Business rules lived inside route handlers, so the same rule was written in several places.</li>
+      <li>Files imported each other's private helpers. Pulling one thread moved five others.</li>
+      <li>The same permission check had been copy-pasted into 17 places, each slightly different.</li>
+      <li>One models file was imported by 83 other files.</li>
+      <li>1,078 tests that ran against one shared database, in one slow all-or-nothing run.</li>
+    </ul>
+    <p>There was a second pressure on top of the code. The product keeps growing, and I am planning to expand the engineering team. A scattered codebase like this is hard for one person to manage, and it is much harder to hand to new engineers: they would spend their first weeks learning which of five copies of a rule is the real one. I wanted clear boundaries in place before the team grows, not after.</p>
+    <p>That shape is hostile to people, and it is even worse for AI. An agent only holds part of the code in its head. It fixes one thing and breaks two, because the two weren't visible from where it was standing.</p>
+
+    <h2 id="team">Team size</h2>
+    <p class="sarcasm">One developer. (Me. Alongside 78 agents, but who's counting.)</p>
+    <p>So the question was not "can AI write code". It plainly can. The question was <em>can it change a live system it can't fully see, without me finding out in production</em>.</p>
+
+    <h2 id="decision">The decision</h2>
+    <p>I did not type "rewrite the backend" and hope. I took three decisions first, before any agent wrote a line:</p>
+    <ol>
+      <li><b>Split by feature.</b> 11 areas plus one shared core. Each owns its data, its rules and its endpoints, and an agent only ever sees the area it is working on.</li>
+      <li><b>Freeze the API.</b> Every endpoint keeps the same shape, so the mobile apps and the website don't change at all.</li>
+      <li><b>Tests before code.</b> Before an area is rewritten, tests are written against what the old code <em>actually does</em>, so "same behaviour" is something you can run, not something you believe.</li>
+    </ol>
+
+    <h2 id="loops">Loops that write &amp; review code</h2>
+    <p>Most engineering work can be flattened into a loop:</p>
+<pre><span class="c">// Pseudocode, not real code:</span>
+<span class="k">let</span> area;
+<span class="k">while</span> ((area = <span class="f">todoList</span>.pop())) {
+  <span class="k">const</span> result   = <span class="k">await</span> <span class="f">rewrite</span>(area);
+  <span class="k">const</span> feedback = <span class="k">await</span> Promise.all([<span class="f">securityReview</span>(result), <span class="f">codeReview</span>(result)]);
+  <span class="k">await</span> <span class="f">fix</span>(feedback, result);
+  <span class="k">await</span> <span class="f">fullTests</span>(result);   <span class="c">// on my Mac and on CI</span>
+  <span class="k">await</span> <span class="f">humanMerge</span>(result); <span class="c">// agents never merge</span>
+}</pre>
+    <p>The part that matters is who does what. The agent that writes code never reviews it. Security review is a separate set of agents with a separate brief, and they are told to attack the change, not to approve it. Agents never merge and never deploy. A person does both, through my own scripts.</p>
+
+    <figure class="reveal" id="flowfig">
+      <div class="ch"><span>one area · one pass through the loop</span></div>
+      <div class="flow" id="flow" style="margin-top:14px"></div>
+      <div class="track"><i id="trackfill"></i></div>
+      <div class="term" id="term"></div>
+      <figcaption>One area, one pass through the loop. Review can send it back to rewrite.</figcaption>
+    </figure>
+
+    <h3 id="adversarial">Adversarial review</h3>
+    <p>The review agents were not asked "does this look right". They were asked to break it: find the request that skips a check, the order of calls that corrupts a record, the case the rewriter assumed away. A finding goes back to the rewriter, then to the same reviewer to confirm, and an area is not done until no critical or high finding is open.</p>
+
+    <h2 id="agents">78 agents</h2>
+    <p>Different jobs went to different models. Rewriting got the strongest one. Mapping, tests and code review went to a second group. Security review ran on a third, so the people (well, agents) reviewing did not share blind spots with the one writing.</p>
+    <figure class="reveal" id="agentfig">
+      <div class="ch"><span>78 agents · by job</span></div>
+      <div class="agents" id="agents" style="margin-top:12px"></div>
+      <div class="legend" style="margin-bottom:0">
+        <span style="--c:var(--accent)">15 rewrite &amp; fix</span>
+        <span style="--c:var(--signal)">30 map, tests &amp; code review</span>
+        <span style="--c:var(--info)">32 security review</span>
+        <span style="--c:var(--faint)">1 setup</span>
+      </div>
+      <figcaption>78 agents, one dot each. I coordinated and am not in the count.</figcaption>
+    </figure>
+
+    <h2 id="commits">What 20 hours looks like</h2>
+    <p>The rewrite ran from the afternoon of December 24 to the morning of December 25. Here is every commit on the branch, by hour:</p>
+    <figure class="reveal" id="heatfig">
+      <div class="ch"><span>2 days × 24 hours · IST</span></div>
+      <div class="crow"><div class="cbig" id="heatcount">0 commits</div><div class="lg"><span>1</span><i class="grad"></i><span id="heatmax">commits/hour</span></div></div>
+      <svg class="heat" id="heat" viewBox="0 0 556 76" role="img" aria-label="Commits per hour across the rewrite"></svg>
+      <figcaption id="heatcap">Every commit on the rewrite branch (merges excluded), bucketed by hour.</figcaption>
+    </figure>
+
+    <p>The dark stretches are not idle time. That is where I ran into the usage limit and waited for it to reset. Zoom in and you can see what the work looked like, commit by commit:</p>
+    <figure class="reveal" id="logfig">
+      <div class="ch"><span>git log · rewrite branch</span><span class="r" id="logpeak"></span></div>
+      <div class="crow">
+        <div class="cstats">
+          <div class="cstat"><div class="cbig" id="logc">0</div><small>commits</small></div>
+          <div class="cstat"><div class="cbig pink" id="logl">+0</div><small>lines written, rewrites included</small></div>
+        </div>
+        <div><button class="rbtn" id="logbtn" type="button">▶ replay 17 hours in 30s</button><span class="clock" id="logclock">Wed, Dec 24, 2:34 PM IST</span></div>
+      </div>
+      <svg id="logsvg" viewBox="0 0 760 130" style="width:100%;display:block" role="img" aria-label="Commits over time, coloured by new code versus deletion"></svg>
+      <div class="gitlog"><div class="ln"><span class="h">&nbsp;</span><span class="i"></span><span class="d"></span></div><div class="ln"><span class="h">&nbsp;</span><span class="i"></span><span class="d"></span></div><div class="ln"><span class="h">&nbsp;</span><span class="i"></span><span class="d"></span></div></div>
+      <figcaption>All 462 commits (merges excluded), replayed. <span style="color:#f472b6">Pink</span> bars are mostly new code; <span style="color:#22d3ee">cyan</span> bars are mostly deletion. The line counter counts every rewrite along the way, so it is bigger than the final diff.</figcaption>
+    </figure>
+    <div class="stats reveal" id="stats">
+      <div class="stat"><b data-to="505">0</b><span>commits incl. merges</span></div>
+      <div class="stat"><b data-to="899">0</b><span>files touched</span></div>
+      <div class="stat"><b data-to="131">0</b><span>k lines added</span></div>
+      <div class="stat"><b data-from="1078" data-to="6776">0</b><span>tests (from 1,078)</span></div>
+    </div>
+    <p>About 1.3 billion tokens went through all of it, but 96% of that was agents re-reading their own context from cache. Only 7.2 million tokens were actually written. The written number is the better measure of the work.</p>
+
+    <h2 id="ci">Tests as a work queue</h2>
+    <p>The tests were the other half of the loop. Every merge needs the full suite green, both on my Mac and on CI, and CI splits the suite into four parallel parts. Early runs failed in boring, instructive ways. One test leaked a patched setting into the tests after it. Another depended on the wall clock, so it only failed between midnight and 5:30 in the morning. A third sorted differently on the CI image than on my machine.</p>
+    <p>One run had 77 failures at once. They had a single cause. I read the log, sent it to the agent that owned the change, and it was fixed in one commit.</p>
+    <figure class="reveal" id="cifig">
+      <div class="ch"><span class="pill">✻ claude code · dynamic workflow</span></div>
+      <div class="crow">
+        <div class="cbig" id="cibig"><span id="cin">77</span><span class="cl"> failing tests left</span></div>
+        <div><button class="rbtn" id="cibtn" type="button">↻ replay</button><span class="clock" id="ciclock">CI run · 00:00</span></div>
+      </div>
+      <div class="ciflow" id="ciflow">
+        <div class="cifile"><div class="hd"><span>ci-failures.txt</span><span id="cichecks">0 of 6 checks green</span></div><div class="ls" id="cils"></div></div>
+        <div class="cishards"><div class="t">split across · 4 test parts</div><div class="cigrid" id="cigrid"></div>
+          <div class="cikey"><span style="--c:#fbbf24">collect</span><span style="--c:#a78bfa">run</span><span style="--c:#4ade80">pass</span><span style="--c:#f87171">fail</span></div></div>
+      </div>
+      <figcaption>The first run had 77 failing tests (56 failed, 21 errors) with one cause: a test that did not clean up after itself. The run after the fix had 6,776 tests and 0 failures.</figcaption>
+    </figure>
+
+    <h2 id="audit">How I found the bugs</h2>
+    <p>A rewrite is also a code audit, because you have to read every line you replace. I used that on purpose. Before an area was rewritten, one set of agents mapped what it really does and wrote down everything that looked wrong. A separate set of security-review agents then tried to break it.</p>
+    <p>The part I care about most is what happened next. A language model will happily report a bug that is not there, or a real-looking one that is really a misreading. So a finding did not count because an agent said it. It counted when a script reproduced it.</p>
+    <ol>
+      <li><b>Report.</b> An agent flags a suspected bug in the existing code, with the exact place.</li>
+      <li><b>Reproduce.</b> I run a script against the real code and try to trigger it. If it cannot be triggered, it is thrown out. (I did throw some out.)</li>
+      <li><b>Rank.</b> Severity comes from what the reproduced bug lets someone do, not from how scary the agent's wording was.</li>
+      <li><b>Fix, with a test.</b> Each fixed bug gets a regression test that fails on the old behaviour and passes on the new, so it cannot quietly come back.</li>
+    </ol>
+    <p>I should be upfront about one more thing: I did not bring in a pentest firm or outside testers for this. The team is small and it was early, so I leaned on more usage instead: more agents, more passes, more adversarial reviews than I could have done by hand. I am planning to talk with security people about how they approach this properly, and a friend who does pentesting professionally is going to help me look at the application.</p>
+    <p>Every critical and high bug below was reproduced this way. They are real, in the code that was running, and not model nuance. All of them were fixed through the same pipeline as the rest of the rewrite: written up, reproduced, fixed with a test, reviewed by a second agent, and merged by me. A few medium and low findings were seen only by reading the code and could not be triggered; I kept them in the list but marked them as not reproduced, and I do not count them as proven.</p>
+
+    <h2 id="found">What the audit found</h2>
+    <p>Across the whole rewrite this produced 397 distinct bugs. Every critical and high one is fixed. What is left is medium and low, tracked and ranked.</p>
+    <figure class="reveal bars" id="sevfig">
+      <div class="ch"><span>397 bugs · by severity</span></div>
+      <div class="row"><span>Critical</span><div class="t"><i style="--c:var(--danger)" data-w="7"></i></div><em>7</em></div>
+      <div class="row"><span>High</span><div class="t"><i style="--c:var(--warning)" data-w="44"></i></div><em>44</em></div>
+      <div class="row"><span>Medium</span><div class="t"><i style="--c:var(--signal)" data-w="147"></i></div><em>147</em></div>
+      <div class="row"><span>Low</span><div class="t"><i style="--c:var(--info)" data-w="199"></i></div><em>199</em></div>
+      <figcaption>397 bugs by severity</figcaption>
+    </figure>
+    <p>The most common kinds, using the usual names:</p>
+    <figure class="reveal bars" id="typefig">
+      <div class="ch"><span>397 bugs · by type</span></div>
+      <div class="row"><span>Broken access control</span><div class="t"><i data-w="39"></i></div><em>39</em></div>
+      <div class="row"><span>Race condition</span><div class="t"><i data-w="29"></i></div><em>29</em></div>
+      <div class="row"><span>Sensitive data exposure</span><div class="t"><i data-w="18"></i></div><em>18</em></div>
+      <div class="row"><span>Lock held too long</span><div class="t"><i data-w="15"></i></div><em>15</em></div>
+      <div class="row"><span>Denial of service</span><div class="t"><i data-w="11"></i></div><em>11</em></div>
+      <figcaption>Most common bug types</figcaption>
+    </figure>
+    <p>Most of the serious ones were the boring, structural kind: a check that existed in 16 of 17 places, a rule enforced on the screen but not on the server. Those are exactly the bugs that hide when the same logic is written in many places, and they mostly disappear once there is one place for it.</p>
+
+    <h2 id="traffic">Where it stands</h2>
+    <p>Merged and tested is not the same as proven, so I did not switch everyone at once. The new backend runs next to the old one, against the same database. A router decides per user which one answers, and it decides by user, not by request, so nobody hops between versions in the middle of a session.</p>
+    <figure class="reveal" id="trafficfig">
+      <div class="ch"><span>canary stage · 50% on the new backend</span></div>
+      <div class="traffic" style="margin-top:10px"><svg id="tsvg" viewBox="0 0 560 210" role="img" aria-label="Traffic split 50 50 between old and new backend"></svg></div>
+      <div class="split" style="margin-bottom:0"><span>old backend <b>50%</b></span><span>new backend <b>50%</b></span><span>database <b>shared</b></span></div>
+      <figcaption>The 50% stage ran for the planned window and the check passed.</figcaption>
+    </figure>
+    <p>Both versions logged every request, and a check compared them every few minutes: error rate, speed, load. The 50% check was successful, so I moved on. Going back is still one command, and the old backend stays up as a standby.</p>
+    <p class="sarcasm">Status today: the secured rewrite is running in production and serving about 10,000 users, live.</p>
+
+    <h2 id="next">What's next</h2>
+    <ul>
+      <li>Keep watching error rate, speed and load while the old backend stays as a standby.</li>
+      <li>Move the things I kept on the old side on purpose, like scheduled jobs, so nothing runs twice.</li>
+      <li>Work through the medium and low findings.</li>
+      <li>Talk to security people about how they approach this, and have a friend who does pentesting look at the app.</li>
+    </ul>
+
+    <h2 id="lessons">What I'd tell anyone doing this</h2>
+    <ul>
+      <li>Split by feature <em>before</em> you start, not after the agents get lost.</li>
+      <li>Freeze the interface. Then "did it break" has a yes or no answer.</li>
+      <li>Never let the writer review its own code.</li>
+      <li>Keep a human on merge and deploy.</li>
+      <li>Roll out by user, in steps, with a one-command way back.</li>
+    </ul>
+  </article>
+
+  <aside>
+    <div class="sticky">
+      <h6>On this page</h6>
+      <nav id="toc">
+        <a href="#problem">The problem</a>
+        <a href="#team">Team size</a>
+        <a href="#decision">The decision</a>
+        <a href="#loops">Loops that write &amp; review code</a>
+        <a class="sub" href="#adversarial">Adversarial review</a>
+        <a href="#agents">78 agents</a>
+        <a href="#commits">What 20 hours looks like</a>
+        <a href="#ci">Tests as a work queue</a>
+        <a href="#audit">How I found the bugs</a>
+        <a href="#found">What the audit found</a>
+        <a href="#traffic">Where it stands</a>
+        <a href="#next">What's next</a>
+        <a href="#lessons">What I'd tell anyone</a>
+      </nav>
+    </div>
+  </aside>
+  </div>
+  <footer>Nitish · Software AI Engineer · <a href="index.html">Home</a> · <a href="https://www.linkedin.com/in/nitishsingh799/" target="_blank" rel="noopener">LinkedIn</a></footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+(function(){
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var $ = function(s,r){return (r||document).querySelector(s)};
+  var $$ = function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+
+  /* progress bar */
+  addEventListener('scroll', function(){
+    var d = document.documentElement;
+    $('#bar').style.width = (100*d.scrollTop/(d.scrollHeight-d.clientHeight)) + '%';
+  }, {passive:true});
+
+  /* reveal + once-per-figure triggers */
+  var starters = {};
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(!e.isIntersecting) return;
+      e.target.classList.add('in');
+      var f = starters[e.target.id]; if(f){ f(); delete starters[e.target.id]; }
+      io.unobserve(e.target);
+    });
+  }, {threshold:.25});
+  $$('.reveal').forEach(function(el){ io.observe(el); });
+
+  /* TOC highlight */
+  var links = $$('#toc a');
+  var hio = new IntersectionObserver(function(es){
+    es.forEach(function(e){
+      if(e.isIntersecting){
+        links.forEach(function(a){ a.classList.toggle('on', a.getAttribute('href') === '#'+e.target.id); });
+      }
+    });
+  }, {rootMargin:'-90px 0px -70% 0px'});
+  $$('article h2, article h3').forEach(function(h){ hio.observe(h); });
+
+  /* 1. agent flow */
+  var steps = [
+    ['01','Map old behaviour'],['02','Write tests'],['03','Security review'],
+    ['04','Rewrite'],['05','Code review'],['06','Full tests'],['07','Human merge']
+  ];
+  var flow = $('#flow');
+  steps.forEach(function(s,i){
+    var d = document.createElement('div');
+    d.className = 'node' + (i===6?' human':'');
+    d.innerHTML = '<b>'+s[0]+'</b>'+s[1];
+    flow.appendChild(d);
+  });
+  var nodes = $$('.node', flow), term = $('#term'), fill = $('#trackfill');
+  var seq = [
+    [0,'map old behaviour: 0 surprises left unmapped','ok'],
+    [1,'tests written against the OLD code: all pass','ok'],
+    [2,'security review: attack the change, not approve it','pk'],
+    [3,'rewrite: same endpoints, one place for each rule','pk'],
+    [4,'code review: 3 findings','bad'],
+    [3,'rewrite: fixing the 3 findings','pk'],
+    [4,'code review: clean','ok'],
+    [5,'full tests on my Mac and on CI: green','ok'],
+    [6,'waiting for a human to merge...','pk']
+  ];
+  var si = 0, timer;
+  function tick(){
+    var st = seq[si];
+    nodes.forEach(function(n,i){
+      n.classList.toggle('on', i===st[0]);
+      n.classList.toggle('done', i<st[0]);
+    });
+    fill.style.width = (100*(st[0]+1)/7) + '%';
+    var line = document.createElement('div');
+    line.className = st[2];
+    line.textContent = '$ ' + st[1];
+    term.appendChild(line);
+    while(term.children.length > 5) term.removeChild(term.firstChild);
+    si = (si+1) % seq.length;
+    if(si === 0){ clearInterval(timer); setTimeout(function(){ term.innerHTML=''; timer = setInterval(tick, 1100); tick(); }, 2400); }
+  }
+  starters.flowfig = function(){ if(reduce){ nodes.forEach(function(n){n.classList.add('done')}); fill.style.width='100%'; return; } tick(); timer = setInterval(tick, 1100); };
+
+  /* 2. agent roster */
+  var roster = $('#agents'), cols = [];
+  [['var(--accent)',15],['var(--signal)',30],['var(--info)',32],['var(--faint)',1]].forEach(function(g){ for(var i=0;i<g[1];i++) cols.push(g[0]); });
+  cols.forEach(function(c,i){
+    var d = document.createElement('i'); d.style.background = c; d.style.transitionDelay = (i*22)+'ms'; roster.appendChild(d);
+  });
+  starters.agentfig = function(){ roster.classList.add('go'); };
+
+  /* ===== real commit data: [secondsSinceFirst, added, deleted, shortHash] ===== */
+  var T0 = 1798103049, IST = 19800;
+  var C = [[0,708,0,"f3fa67d"],[1002,1087,0,"26d3b1e"],[1121,677,0,"56f87ad"],[1172,35826,0,"e432b6f"],[1172,835,0,"3e80cf0"],[1430,159,0,"4bb0df3"],[1465,145,17,"4eaf70e"],[1490,60,0,"36e109d"],[1844,551,1,"a8918ef"],[1844,275,0,"dd49560"],[1867,307,121,"4b6c730"],[1868,154,278,"4230ab7"],[2151,84,4,"0a45170"],[2151,66,10,"40f5204"],[2151,43,6,"cd8a43b"],[2151,21,11,"4aa179d"],[2151,61,26,"d9d40b3"],[2442,3218,2917,"ee3fe4e"],[2613,1695,1500,"d2ca0e4"],[2698,24,30,"c433e84"],[2715,7,0,"60698e5"],[2772,213,57,"e93f0b6"],[2862,2,2,"6aeda69"],[3791,80,9,"bbd6cf8"],[3873,63,8,"b54a512"],[3986,7,9,"7cfd724"],[4135,72,0,"c5de492"],[4220,63,5,"55d263a"],[4225,7,2,"2803c08"],[4274,47,3,"7f150a9"],[4331,50,45,"757b045"],[4696,17,10,"abd9e59"],[4716,3,3,"cef05ae"],[5229,3,1,"089a1f1"],[6036,121,111,"bf5baf1"],[6036,1459,1687,"0e614e1"],[6239,205,29,"c5153d6"],[6325,68,6,"62b1828"],[6396,50,12,"5385e2e"],[6485,108,7,"66c10b6"],[6581,109,29,"7d18ddd"],[6683,78,10,"625a7e5"],[6760,49,2,"667d41f"],[6862,94,11,"58fe699"],[6867,4,0,"7dc7311"],[7010,3,3,"ff91b30"],[8108,69,2,"b5ae0b7"],[8108,163,36,"45f6b1d"],[8299,123,17,"7854a3c"],[8576,57,1,"224d46e"],[8588,38,4,"90da6ff"],[8715,143,32,"e3d1382"],[8797,204,7,"70858cd"],[8883,116,7,"e25e8ea"],[8938,28,1,"b16923e"],[8976,30,1,"4313ca6"],[9091,51,22,"4392f45"],[9091,0,2,"8a8dc7f"],[9091,4,0,"05e89a1"],[9141,6,5,"5d8f24a"],[9142,54,16,"cee6aee"],[9313,6,0,"932599a"],[9313,2265,0,"c33e5a2"],[9313,336,0,"3dc5e05"],[9443,926,831,"074ecf8"],[9688,3072,0,"6dffbfe"],[9688,299,0,"0ad820e"],[9688,125,0,"ed1efb3"],[9999,110,2,"fa50500"],[10713,1972,1384,"7a25ebb"],[10749,2238,0,"30cfb81"],[10749,878,0,"ae37318"],[10749,213,0,"2fdd0c3"],[10799,6255,5996,"c11c8f2"],[10824,77,53,"f1b89c5"],[10849,4,4,"994cc28"],[10888,10,7,"f35c56e"],[10927,15,5,"36a074f"],[11019,17,3,"4c025f5"],[11111,13,5,"ed9bb58"],[11378,2687,2490,"960eea7"],[11487,1160,0,"99290ff"],[11487,698,0,"4a6ef9f"],[11487,134,0,"608e4d5"],[11561,512,32,"f6efb6e"],[11601,9,4,"291cc2f"],[11649,12,5,"11387a0"],[11692,56,8,"bd04c9a"],[20356,50,10,"1c4caae"],[20358,74,64,"d37dcfe"],[20437,3203,2798,"d7f841a"],[20500,90,6,"2232ced"],[20546,48,7,"8c3817c"],[20565,47,6,"191786d"],[20575,97,27,"d0416a5"],[20679,3,2,"0083227"],[20717,92,1,"c9eaaf1"],[20717,58,55,"cb07202"],[20722,55,16,"6de59a2"],[20727,1,2,"924ee72"],[20779,181,10,"46e6269"],[20780,35,2,"e834f69"],[20819,28,0,"cb95199"],[20852,12,3,"3457f1e"],[20859,27,8,"caf9d5b"],[20878,60,41,"2a562d7"],[20913,2011,0,"626f62e"],[20913,296,0,"ed38b10"],[20913,236,0,"15dc09c"],[20924,44,57,"d02d0c1"],[20962,31,15,"4ebddaa"],[20974,73,43,"b1c6aa8"],[21027,27,3,"da293cd"],[21044,49,6,"abc108e"],[21044,1,2,"fc69e27"],[21093,36,5,"86e2693"],[21095,37,1,"3815e3e"],[21105,633,578,"ad9fc75"],[21115,25,5,"74141c9"],[21123,45,1,"0500c8a"],[21171,52,7,"37cd72f"],[21202,2,2,"9d668a8"],[21211,738,705,"51ebd2b"],[21217,891,0,"cc0b93b"],[21229,42,4,"8c8c18a"],[21247,777,0,"352d1cd"],[21263,40,10,"23d776f"],[21275,280,254,"21af3eb"],[21293,1205,0,"c0e3425"],[21297,968,0,"cbff2aa"],[21305,25,2,"0aba1c2"],[21305,11,5,"c4a9ec7"],[21349,26,4,"ff35f03"],[21422,18,3,"b48a13a"],[21472,1412,4,"ac841aa"],[21477,26,2,"3f228db"],[21489,1284,0,"3f3db95"],[21524,61,7,"59dd86d"],[21626,824,0,"02a8801"],[21510,13,8,"b97670a"],[21662,681,9,"14f2337"],[21671,1385,1269,"c7c4a67"],[21675,77,2,"c295be8"],[21725,1667,6,"bf04206"],[21727,23,1,"aaa1cee"],[21728,518,12,"236896b"],[21754,98,36,"71cdddf"],[21756,179,0,"036a70b"],[21759,19,4,"a47051b"],[21797,598,0,"cfe257c"],[21841,61,5,"43b4453"],[21873,187,27,"e22f485"],[21877,42,1,"ad91f88"],[21897,615,8,"5a61d8b"],[21919,322,7,"09d3362"],[21947,136,15,"35a59f4"],[21985,351,9,"ae4cab1"],[21999,48,18,"8062bcc"],[22013,378,52,"e916cf8"],[22024,5,4,"ee5420a"],[22026,2564,2298,"623feeb"],[22045,9,4,"3e05227"],[22095,5,3,"815d72e"],[22148,6,6,"61e00ea"],[22161,14,1,"5773f10"],[22197,13,4,"9b9b971"],[22207,11,0,"3fdf41c"],[22228,20,4,"9956656"],[22221,66,64,"8d95705"],[22348,112,6,"c59578c"],[22373,6,0,"4df3980"],[22386,57,11,"42510d8"],[22398,382,122,"99af96f"],[22470,58,7,"efea3f0"],[22558,105,9,"0129fdc"],[22561,5,2,"bbb91b4"],[22564,1379,1335,"6c8fcfe"],[22597,15,16,"7cc1673"],[22638,29,9,"1508a3c"],[22655,2,1,"768fe27"],[22671,771,661,"b92eaee"],[22686,99,28,"b3cde84"],[22722,29,20,"52b73bc"],[22849,33,4,"4b7ceef"],[22858,131,21,"33eeb04"],[22865,0,1,"6339165"],[23057,444,73,"ea93618"],[23134,775,707,"e3e04ac"],[23156,123,38,"b06c5d9"],[23202,1985,1569,"f484c54"],[23212,20,0,"7c0c47c"],[23271,70,2,"0354e30"],[23277,35,5,"6e545f7"],[23308,65,13,"36fb895"],[23333,44,79,"a9ff426"],[23406,1,1,"253fa67"],[23409,47,6,"275a4e2"],[23478,25,10,"595c85c"],[23499,19,11,"d1a1554"],[23597,48,5,"3d34bbb"],[23671,29,12,"47f63a1"],[23731,5,1,"8641d24"],[23764,110,0,"ee62078"],[23793,9,1,"ea9f119"],[23834,22,4,"d1b35d6"],[23894,16,4,"8dd647c"],[23967,35,3,"4941b48"],[24074,2650,2227,"a39015d"],[23731,5,1,"d288b10"],[24134,6,3,"497a75d"],[24235,47,6,"60f8dec"],[24240,17,1,"c041ad4"],[24289,164,18,"5b321c0"],[24322,58,10,"27a5c0b"],[24350,20,0,"52c93cd"],[24383,5,2,"be6bc92"],[24474,3,2,"93f5e9a"],[24483,1,2,"4f6175f"],[24491,3,4,"014487a"],[24504,99,7,"e5d4e5b"],[24508,9,1,"c06eeca"],[24517,3,2,"1e7b7f8"],[24576,23,5,"8c7f5a1"],[24614,10,11,"0d7f48e"],[24720,8,2,"5a96db1"],[24751,33,13,"262134d"],[24786,160,1,"a8e12cb"],[24833,38,6,"d1c535e"],[24848,33,4,"21c4628"],[24952,17,5,"0ef9c05"],[25024,68,9,"9740b18"],[25092,57,27,"deb623a"],[25200,55,3,"61a9a2c"],[25213,58,12,"7664180"],[25262,11,1,"96e21bc"],[25265,28,7,"737b0b9"],[25293,73,3,"18ebc69"],[25328,9,7,"f9d2d0d"],[25375,31,0,"2457c8c"],[25445,112,6,"4efd3e2"],[25445,16,4,"1b1a95b"],[25445,29,3,"f0024a2"],[25501,135,11,"24a4fb4"],[25582,840,771,"6f00e8c"],[25587,12,5,"92aebf3"],[25614,20,19,"31b2cae"],[25625,30,8,"20aeaf4"],[25636,87,34,"1a0ff7d"],[25636,62,5,"ea9af9d"],[25669,1,1,"28518b6"],[25669,21,8,"c0d910e"],[23731,5,1,"7241449"],[25862,33,3,"9432d80"],[25862,73,37,"b7692a8"],[25902,16,9,"0d29c0e"],[25914,8,2,"58d4cf7"],[22849,33,4,"4f65f23"],[25996,80,5,"96c8e9b"],[23731,5,1,"303b6d2"],[26077,104,35,"e490f91"],[23731,5,1,"545cd15"],[26124,17,19,"127d544"],[26298,33,11,"926821d"],[26323,16,3,"e1a6cff"],[26393,52,9,"7269b70"],[26490,37,90,"91e621c"],[26551,107,14,"0ee5cd5"],[26563,395,120,"cd7f467"],[26586,105,38,"2bfaae9"],[26608,145,0,"3e6a0ed"],[26659,181,57,"6bbb461"],[26714,597,563,"4a2ebce"],[26714,138,53,"22ad417"],[26733,59,0,"d2432b9"],[26779,248,28,"866f4a8"],[26791,16,91,"36ccf88"],[26835,2,0,"c36d792"],[26917,39,1,"a488cfd"],[26918,103,23,"fc8e838"],[27044,44,13,"388893e"],[27061,1,1,"a97d754"],[27069,219,169,"55a708f"],[27138,195,12,"251e4b9"],[27150,189,0,"dbff160"],[27174,234,14,"b86b65c"],[27185,64,13,"757fc82"],[27245,59,10,"f9a19aa"],[27299,35,5,"8e5fb37"],[27364,402,100,"7d39ba3"],[27409,190,31,"3f4391f"],[27473,39,0,"7072f0c"],[27505,37,21,"7a8cd31"],[27510,38,1,"ea911b0"],[27510,13,0,"6d11094"],[27515,147,34,"8588469"],[27551,80,3,"a45afc8"],[27571,63,1,"c355214"],[27639,7,0,"21014fa"],[27640,93,8,"ea2355e"],[27670,244,65,"bc0515f"],[27743,356,22,"c95b266"],[27773,61,0,"017ec01"],[27819,153,17,"621534d"],[27820,33,5,"aecb9fe"],[27822,53,21,"b2a1ecb"],[27822,34,28,"2dd4c05"],[27866,71,0,"286241b"],[27887,8,7,"ce53844"],[27901,81,9,"bd3b5c6"],[28058,194,11,"166e941"],[28078,42,3,"13da10c"],[28117,47,1,"e8a880b"],[28184,95,4,"337fba2"],[28335,1,0,"2a74c6b"],[28984,179,39,"e2ce377"],[28997,0,2,"be51cf2"],[29294,221,0,"775ac03"],[29310,8,3,"cce69fb"],[29412,4869,4699,"511ee64"],[29400,594,0,"29c811a"],[29723,12,7,"42f9c27"],[29848,1257,1033,"0440486"],[29988,493,494,"76bc9d5"],[30014,2,2,"7671be5"],[30036,37,0,"dd1c014"],[30204,725,621,"d8e1aa2"],[30388,46,7,"930cfe9"],[30388,111,11,"6069204"],[30397,7983,8078,"4e79822"],[30525,1477,1344,"427160b"],[30713,390,204,"9e68b8e"],[30843,38,27,"dca659c"],[30918,57,0,"2b6726b"],[30956,576,151,"8be4682"],[31034,73,10,"c18e6d6"],[31122,54,12,"1c385a4"],[30922,80,140,"623e855"],[31293,240,77,"350ce78"],[31315,31,1,"036e6da"],[31318,35,3,"ac6195f"],[31362,510,582,"4f2c58d"],[31477,188,26,"477d8b4"],[31538,10,2,"9a91b5a"],[31545,105,9,"79ccc98"],[31646,807,557,"f5d1ec0"],[31657,81,2,"cd2bc3d"],[31691,577,533,"a1118df"],[31699,126,14,"b1a80b1"],[31731,34,10,"2c41856"],[31797,38,3,"1d0f742"],[31898,16,177,"d14a456"],[31931,83,8,"ef5948f"],[31968,170,18,"2be69ff"],[31993,1278,993,"364de8e"],[32003,218,120,"0721251"],[32104,312,239,"57a14f2"],[32106,132,5,"a1b5784"],[32108,105,10,"424641f8"],[32133,16,3,"ed085b4"],[32213,14,0,"640fe10"],[32264,176,1,"a9327c2"],[32283,61,7,"327d9c7"],[32353,62,4,"06ffffc"],[32387,33,1,"a11bfcd"],[32391,70,19,"6f2a453"],[32414,2,2,"e7a9aaa"],[32425,43,6,"b1ebbb6"],[32527,54,1,"c32451e"],[32749,39,4,"f67ed73"],[32762,5,3,"276be9d"],[32840,10,1,"650fa43"],[32841,17,2,"ff26d05"],[32966,40,1,"44affdb"],[32972,48,3,"58b82f0"],[33053,23,3,"e99a7ba"],[33126,66,5,"13f5c8b"],[33224,22,8,"b8d9bfd"],[33347,56,1,"b230ff6"],[33467,82,2,"9aba1b2"],[33515,51,2,"f68443a"],[33590,65,16,"d7b9d14"],[33626,24,10,"47b12da"],[33626,169,35,"460bf90"],[33879,268,24,"73467a6"],[33942,121,2,"7566ff2"],[34136,97,22,"ddeead7"],[34376,118,11,"c693098"],[34431,20,3,"f15e24b"],[34544,48,2,"fd3511b"],[34594,203,33,"66903cc"],[44353,17,7,"9891780"],[32080,171,7,"f4a983f"],[32116,83,4,"417eace"],[32182,46,3,"2843d10"],[32498,80,5,"26ebd7d"],[32708,86,8,"60fbe81"],[33231,93,9,"4c2b7f4"],[33232,91,5,"f38971e"],[44406,17,10,"e1b2f68"],[44433,27,3,"8fcaebe"],[44483,34,0,"062d7fb"],[44485,0,2,"20a4b26"],[44503,73,7,"7879af7"],[44560,221,0,"4ef4f5f"],[44758,46,1,"5990542"],[44775,50,22,"924b1c7"],[44844,32,4,"9989c4d"],[44844,17,3,"aabb596"],[44912,100,7,"36e5a80"],[44960,18,3,"f744abf"],[44961,20,2,"8ad4a83"],[45008,34,4,"3ab4928"],[45066,75,9,"970ee89"],[45104,37,1,"d30986b"],[45112,11,0,"5fe3c40"],[45133,45,14,"7d7711a"],[45398,11,11,"5aafacb"],[45574,2,1,"1e7371f"],[46112,45,5,"473b591"],[46203,1,1,"bc7993d"],[46245,253,68,"6784d07"],[46400,79,2,"710e2b4"],[46426,18,5,"00e0fce"],[46527,84,12,"ae27bc3"],[46593,80,13,"5a9c579"],[46684,64,4,"ad1f04b"],[46730,45,2,"3b1c8c5"],[46793,75,2,"461c88a"],[46893,106,42,"36c4cb3"],[46947,47,3,"22b32a2"],[47158,5,1,"c535d27"],[47379,22,55,"8698f89"],[47495,101,10,"056c4e8"],[47596,48,45,"8589565"],[47672,71,26,"ddc9cd5"],[48209,3,3,"3daed60"],[48442,6,5,"785d662"],[49051,2209,3152,"c86398d"],[49265,104,23,"4520cbe"],[49302,39,3,"ed8eb15"],[49328,57,3,"f759be6"],[49341,21,2,"6504a53"],[50011,1448,470,"d2cf2a1"],[50096,69,8,"7be4765"],[50198,133,9,"25d6425"],[50328,42,10,"80db9a3"],[50334,122,10,"68b0a73"],[50386,120,8,"ea89284"],[50592,1,1,"097fae6"],[50923,2,30,"ad2b5c6"],[54226,37,3,"4c8ce15"],[54911,82,1,"dc2386e"],[54921,1,1,"efcfed2"],[55271,117,20,"9a95ee8"],[55538,198,27,"d261ca4"],[55553,32,9,"c6a89bf"],[55677,166,20,"c1cc9a3"],[56976,302,305,"0230ef6"],[56994,195,1005,"3b4e070"],[56994,148,89,"91293ad"],[57987,11,4,"a7e63fe"],[59024,159,9,"85fe736"]];
+  var $e = function(t,a,txt){ var e = document.createElementNS('http://www.w3.org/2000/svg',t); for(var k in a) e.setAttribute(k,a[k]); if(txt!=null) e.textContent = txt; return e; };
+  var mk = $e;
+  var num = function(n){ return n.toLocaleString('en-US'); };
+  var DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function istDate(sec){ return new Date((T0+sec+IST)*1000); }          /* read with getUTC* */
+  function fmtClock(sec){ var d = istDate(sec), h = d.getUTCHours(), m = d.getUTCMinutes();
+    return DAYS[d.getUTCDay()]+', '+MON[d.getUTCMonth()]+' '+d.getUTCDate()+', '+((h%12)||12)+':'+(m<10?'0':'')+m+' '+(h<12?'AM':'PM')+' IST'; }
+
+  /* ---- 3a. commits per hour heatmap (Bun-style: gradient, sweep, running count) ---- */
+  var stops = [[86,37,138],[147,34,154],[212,54,121],[245,113,81],[252,166,63],[253,224,71]];
+  function grad(t){ t=Math.max(0,Math.min(1,t)); var x=t*(stops.length-1), i=Math.min(stops.length-2,Math.floor(x)), f=x-i, a=stops[i], b=stops[i+1];
+    return 'rgb('+a.map(function(v,k){return Math.round(v+(b[k]-v)*f)}).join(',')+')'; }
+  var buckets = {};
+  C.forEach(function(c){ var d = istDate(c[0]), key = d.getUTCDate()+':'+d.getUTCHours(); buckets[key] = (buckets[key]||0)+1; });
+  var maxH = 0; for(var kk in buckets) maxH = Math.max(maxH, buckets[kk]);
+  $('#heatmax').textContent = maxH+' commits/hour';
+  $('#heatcap').textContent = 'Every commit on the rewrite branch (merges excluded), bucketed by hour. Peak hour: '+maxH+' commits.';
+  var hsvg = $('#heat'), cs = 19, gp = 2, hx0 = 52, hcells = [];
+  [0,6,12,18].forEach(function(h){ hsvg.appendChild($e('text',{x:hx0+h*(cs+gp),y:10,'font-size':11,fill:'#6b7280'}, h===0?'12am':h===12?'12pm':(h%12)+(h<12?'am':'pm'))); });
+  [24,25].forEach(function(day,ri){
+    var y = 18+ri*(cs+gp+3);
+    hsvg.appendChild($e('text',{x:hx0-8,y:y+14,'font-size':11,'text-anchor':'end',fill:'#9ca3af'},'Dec '+day));
+    for(var h=0;h<24;h++){
+      var x = hx0+h*(cs+gp), n = buckets[day+':'+h]||0;
+      hsvg.appendChild($e('rect',{x:x,y:y,width:cs,height:cs,rx:4,fill:'#16181f'}));
+      if(n){
+        var r = $e('rect',{x:x,y:y,width:cs,height:cs,rx:4,fill:grad(Math.log(n)/Math.log(maxH)),'fill-opacity':0,'data-t':(day-24)*24+h,'data-n':n,style:'transition:fill-opacity .45s ease-out'});
+        var tt = $e('title',{}, 'Dec '+day+', '+((h%12)||12)+(h<12?'am':'pm')+'–'+(((h+1)%12)||12)+((h+1)%24<12?'am':'pm')+' IST: '+n+' commit'+(n>1?'s':''));
+        r.appendChild(tt); hsvg.appendChild(r); hcells.push(r);
+      }
+    }
+  });
+  hcells.sort(function(a,b){return a.dataset.t-b.dataset.t});
+  starters.heatfig = function(){
+    var last = +hcells[hcells.length-1].dataset.t, cum = 0, first = +hcells[0].dataset.t;
+    hcells.forEach(function(c){
+      setTimeout(function(){ c.setAttribute('fill-opacity',1); cum += +c.dataset.n; $('#heatcount').textContent = num(cum)+' commits'; },
+        reduce?0:(c.dataset.t-first)/(last-first)*4000);
+    });
+  };
+
+  /* ---- 3b. git log replay (per-commit bars, playhead, log lines) ---- */
+  var SPAN = C[C.length-1][0] || 1, lsvg = $('#logsvg'), W = 756, lbars = [], lineSum = 0, byMin = {}; /* lbars below */
+  C.forEach(function(c){ var m = Math.floor(c[0]/60); byMin[m] = (byMin[m]||0)+1; });
+  var peakMin = 0; for(var q in byMin) peakMin = Math.max(peakMin, byMin[q]);
+  $('#logpeak').textContent = 'peak: '+peakMin+' commits in one minute';
+  var maxLog = Math.log(Math.max.apply(null, C.map(function(c){return c[1]+c[2]+1}))+1);
+  function mix(r){ /* r = share of added lines: 1 = pink, 0 = cyan */ var p=[244,114,182], c=[34,211,238]; return 'rgb('+p.map(function(v,i){return Math.round(c[i]+(v-c[i])*r)}).join(',')+')'; }
+  [[0,'first commit','start'],[1,'last commit','end']].forEach(function(m){
+    var x = m[0]*W+(m[0]?0:4);
+    var g = $e('g',{}); g.appendChild($e('line',{x1:x,y1:0,x2:x,y2:110,stroke:'#6b7280','stroke-dasharray':'3 3'}));
+    g.appendChild($e('text',{x:m[0]?x-5:x+5,y:125,'font-size':11.5,fill:'#9ca3af','text-anchor':m[0]?'end':'start'},m[1])); lsvg.appendChild(g);
+  });
+  C.forEach(function(c){
+    var x = 4+c[0]/SPAN*(W-8), tot = c[1]+c[2], h = Math.max(4, Math.log(tot+1)/maxLog*100);
+    var r = $e('rect',{x:x.toFixed(2),y:(110-h).toFixed(2),width:2.1,height:h.toFixed(2),fill:mix(tot?c[1]/tot:.5),'fill-opacity':reduce?1:0});
+    r.style.transition='fill-opacity .25s'; lsvg.appendChild(r); lbars.push(r);
+  });
+  var head = $e('line',{x1:0,y1:0,x2:0,y2:110,stroke:'#fff','stroke-width':2,opacity:0}); lsvg.appendChild(head);
+  var lines = $$('#logfig .gitlog .ln'), raf = 0;
+  function setLines(i){
+    for(var k=0;k<3;k++){ var c = C[i-2+k], ln = lines[k];
+      ln.querySelector('.h').innerHTML = c ? (c[3]+'  ·  '+fmtClock(c[0]).replace(/^[A-Za-z]+, /,'')) : '&nbsp;';
+      ln.querySelector('.i').textContent = c ? '+'+num(c[1]) : ''; ln.querySelector('.d').textContent = c ? '−'+num(c[2]) : ''; }
+  }
+  function playLog(){
+    cancelAnimationFrame(raf); lineSum = 0;
+    lbars.forEach(function(b){ b.setAttribute('fill-opacity',0); });
+    var DUR = reduce?1:30000, t0 = performance.now(), idx = 0;
+    head.setAttribute('opacity',1);
+    (function step(now){
+      var p = Math.min(1,(now-t0)/DUR), sec = p*SPAN;
+      while(idx < C.length && C[idx][0] <= sec){ lbars[idx].setAttribute('fill-opacity',1); lineSum += C[idx][1]; idx++; }
+      var x = 4+p*(W-8); head.setAttribute('x1',x); head.setAttribute('x2',x);
+      $('#logc').textContent = num(idx); $('#logl').textContent = '+'+num(lineSum); $('#logclock').textContent = fmtClock(sec);
+      if(idx) setLines(idx-1);
+      if(p<1) raf = requestAnimationFrame(step); else head.setAttribute('opacity',0);
+    })(t0);
+  }
+  $('#logbtn').addEventListener('click', playLog);
+  starters.logfig = playLog;
+
+  /* ---- 3c. CI as a work queue (Bun's "compiler errors" figure, for tests) ---- */
+  var failures = [
+    ['FAILED','a test leaves a patched setting behind'],
+    ['FAILED','timing test depends on the wall clock'],
+    ['FAILED','sort order differs on the CI image'],
+    ['FAILED','streak test fails between 00:00 and 05:30'],
+    ['FAILED','rate-limit test starts on a fractional second'],
+    ['FAILED','test passes alone, fails in the full run'],
+    ['FAILED','a database lock is still held after the request'],
+    ['ERROR','fixture not cleaned up, breaks the next test'],
+    ['FAILED','push pacing: one request arrives late'],
+    ['FAILED','test depends on another test running first'],
+    ['ERROR','shared config object is not restored']
+  ];
+  var cils = $('#cils'), cigrid = $('#cigrid'), cdot = [], citimers = [], ciRun = 0;
+  for(var si2=0; si2<4; si2++){
+    var sh = document.createElement('div'); sh.className='shard';
+    sh.innerHTML = '<div class="n">test part '+(si2+1)+'</div>';
+    for(var pr=0; pr<4; pr++){
+      var pe = document.createElement('div'); pe.className='pipe';
+      pe.innerHTML = '<i class="cell" data-s="0"></i><span class="arr">→</span><i class="cell" data-s="1"></i><i class="cell" data-s="1"></i><span class="arr">→</span><i class="cell" data-s="2"></i>';
+      sh.appendChild(pe);
+    }
+    cigrid.appendChild(sh);
+  }
+  var pipes = $$('#cigrid .pipe');
+  function ciReset(){
+    ciRun++; citimers.forEach(clearTimeout); citimers = [];
+    $$('#cigrid .cell').forEach(function(c){ c.classList.remove('on','bad'); });
+    $$('.dot', $('#ciflow')).forEach(function(d){ d.remove(); });
+    cils.innerHTML = failures.map(function(f){ return '<div><b>'+f[0]+'</b>: '+f[1]+'</div>'; }).join('');
+    $('#cin').textContent = '77'; $('#cibig').classList.remove('green'); $('#cibig').querySelector('.cl').textContent = ' failing tests left';
+    $('#cichecks').textContent = '0 of 6 checks green'; $('#ciclock').textContent = 'CI run · 00:00';
+  }
+  function dotTo(el){
+    var fl = $('#ciflow'), a = cils.getBoundingClientRect(), b = el.getBoundingClientRect(), f = fl.getBoundingClientRect();
+    var d = document.createElement('i'); d.className = 'dot';
+    d.style.left = (a.right-f.left-8)+'px'; d.style.top = (a.top-f.top+20+Math.random()*180)+'px'; fl.appendChild(d);
+    var dx = b.left-a.right+4, dy = b.top-a.top-20;
+    var an = d.animate([{transform:'translate(0,0)',opacity:1},{transform:'translate('+dx+'px,'+(dy)+'px)',opacity:.2}],{duration:700,easing:'cubic-bezier(.22,1,.36,1)'});
+    an.onfinish = function(){ d.remove(); };
+  }
+  function playCI(){
+    ciReset();
+    var me = ciRun, total = pipes.length, done = 0, T = reduce?1:16000, gone = 0, startNow = performance.now();
+    var tm = setInterval(function(){ if(me!==ciRun){ clearInterval(tm); return; } var s = Math.floor((performance.now()-startNow)/1000*(240/ (T/1000)));  /* 16s of animation = 4:00 of CI */
+      $('#ciclock').textContent = 'CI run · '+('0'+Math.floor(s/60)).slice(-2)+':'+('0'+(s%60)).slice(-2); }, 200);
+    pipes.forEach(function(pe,i){
+      var cells = pe.querySelectorAll('.cell'), base = (i/total)*T*.55 + Math.random()*T*.12;
+      function at(ms,fn){ citimers.push(setTimeout(function(){ if(me===ciRun) fn(); }, ms)); }
+      at(base, function(){ cells[0].classList.add('on'); dotTo(cells[0]); });
+      at(base+T*.10, function(){ cells[0].classList.remove('on'); cells[0].classList.add('on'); cells[1].classList.add('on'); });
+      at(base+T*.18, function(){ cells[2].classList.add('on'); });
+      at(base+T*.26, function(){
+        cells[3].classList.add('on'); done++;
+        var left = Math.max(0, Math.round(77*(1-done/total))); $('#cin').textContent = left;
+        var want = Math.round(failures.length*(done/total)); while(gone<want){ var el = cils.children[gone++]; if(el) el.classList.add('gone'); }
+        $('#cichecks').textContent = Math.min(6, Math.round(2+4*done/total))+' of 6 checks green';
+        if(done===total){
+          clearInterval(tm); $('#cin').textContent = '0'; $('#cibig').classList.add('green'); $('#cibig').querySelector('.cl').textContent = ' failing · 6,776 passed';
+          $('#cichecks').textContent = '6 of 6 checks green'; $('#ciclock').textContent = 'CI run · 04:00';
+        }
+      });
+    });
+  }
+  $('#cibtn').addEventListener('click', playCI);
+  starters.cifig = playCI;
+
+  /* counters */
+  function count(el){
+    var to = +el.dataset.to, from = +(el.dataset.from||0), t0 = performance.now(), dur = reduce?1:1400;
+    (function step(t){
+      var p = Math.min(1,(t-t0)/dur), e = 1-Math.pow(1-p,3);
+      el.textContent = Math.round(from+(to-from)*e).toLocaleString();
+      if(p<1) requestAnimationFrame(step);
+    })(t0);
+  }
+  starters.stats = function(){ $$('#stats b').forEach(count); };
+
+  /* 4. bars */
+  function bars(id, max){ starters[id] = function(){ $$('#'+id+' i[data-w]').forEach(function(b,i){ setTimeout(function(){ b.style.width = (100*b.dataset.w/max)+'%'; }, i*120); }); }; }
+  bars('sevfig',199); bars('typefig',39);
+
+  /* 5. traffic split */
+  var t = $('#tsvg');
+  function box(x,y,w,h,label,col){ t.appendChild(mk('rect',{x:x,y:y,width:w,height:h,rx:4,fill:'#0d0a0c',stroke:col,'stroke-width':1.5})); t.appendChild(mk('text',{x:x+w/2,y:y+h/2+4,'text-anchor':'middle','font-size':12,fill:'#eaeae8','font-family':'Martian Mono, monospace'},label)); }
+  var paths = {
+    old:'M110 105 C 190 105, 200 55, 290 55 L 400 55',
+    nw:'M110 105 C 190 105, 200 155, 290 155 L 400 155',
+    dbo:'M470 55 C 500 55, 500 100, 520 105',
+    dbn:'M470 155 C 500 155, 500 110, 520 105'
+  };
+  for(var k in paths) t.appendChild(mk('path',{d:paths[k],fill:'none',stroke:'#3e3e42','stroke-width':1.5,id:'p_'+k}));
+  box(10,85,100,40,'users','#48484c'); box(400,35,70,40,'old','#80807e'); box(400,135,70,40,'new','#ff2e97'); box(520,85,36,40,'db','#48484c');
+  t.appendChild(mk('text',{x:200,y:100,'font-size':11,fill:'#80807e','font-family':'Martian Mono, monospace'},'router, per user'));
+  function packet(path,delay){
+    var c = mk('circle',{r:4,class:'pk'});
+    c.style.fill = path==='old' ? '#a8a8a5' : '#ff2e97';
+    var m = mk('animateMotion',{dur:'2.4s',begin:delay+'s',repeatCount:'indefinite',keyPoints:'0;1',keyTimes:'0;1',calcMode:'linear'});
+    m.appendChild(mk('mpath',{href:'#p_'+path}));
+    c.appendChild(m); t.appendChild(c);
+  }
+  if(!reduce){ for(var i=0;i<4;i++){ packet('old', i*.6); packet('nw', i*.6+.3); } }
+
+  /* if the page loads already scrolled to a figure, IO still fires; fall back for no-IO envs */
+})();
+</script>
+</body>
+</html>
